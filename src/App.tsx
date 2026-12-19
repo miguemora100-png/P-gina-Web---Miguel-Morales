@@ -3,11 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, ChangeEvent, Component, ErrorInfo, ReactNode } from "react";
-import { motion, AnimatePresence } from "motion/react";
-import { Mail, Instagram, BookOpen, Star, Menu, X, Globe, Linkedin, Facebook, Music2, Send, Play, Twitter, ChevronDown, LogIn, LogOut, Camera, Quote, ChevronLeft, ChevronRight, Pause, Sparkles, ExternalLink, ArrowRight, Newspaper, Calendar, MapPin } from "lucide-react";
+import React, { useState, useEffect, ChangeEvent, ErrorInfo, useMemo } from "react";
+import { motion, AnimatePresence, MotionConfig } from "motion/react";
+import { Mail, Instagram, BookOpen, Star, Menu, X, Globe, Linkedin, Facebook, Music2, Send, Play, Twitter, ChevronDown, LogIn, LogOut, Camera, Quote, ChevronLeft, ChevronRight, Pause, Sparkles, ExternalLink, ArrowRight, Newspaper, Calendar, MapPin, SlidersHorizontal, Clock } from "lucide-react";
 import { db, auth } from "./firebase";
-import { doc, onSnapshot, setDoc, serverTimestamp, getDocFromServer, collection } from "firebase/firestore";
+import { doc, onSnapshot, setDoc, addDoc, serverTimestamp, getDocFromServer, collection } from "firebase/firestore";
 import { onAuthStateChanged, signInWithPopup, GoogleAuthProvider, signOut, User } from "firebase/auth";
 import { Book3DMockup } from "./components/Book3DMockup";
 import { InterviewModal } from "./components/InterviewModal";
@@ -16,10 +16,25 @@ import { EventModal } from "./components/EventModal";
 import { AnalyticsModal } from "./components/AnalyticsModal";
 import { AuthorAccessModal } from "./components/AuthorAccessModal";
 import { AudioThemePlayer } from "./components/AudioThemePlayer";
+import { MindUniverseSection } from "./components/MindUniverseSection";
+import { BookAvailabilityModal } from "./components/BookAvailabilityModal";
+import { CatalogManagerModal } from "./components/CatalogManagerModal";
 import { recordVisit, subscribeToVisits, VisitRecord } from "./utils/analytics";
-import { Activity, ShieldCheck, Lock, Eye, BarChart3, TrendingUp } from "lucide-react";
+import { Activity, Lock } from "lucide-react";
 import { DEFAULT_AUTHOR_PHOTO, DEFAULT_PUBLISHER_SEAL } from "./assets/defaultAuthorPhoto";
 import { DEFAULT_BOOK_DATA } from "./assets/defaultBookData";
+import neuroCollectionBackdrop from "./assets/images/neuro_collection_backdrop_1797697162650.jpg";
+import {
+  DEFAULT_CATALOG,
+  DEFAULT_SITE_SETTINGS,
+  COLLECTION_MIND_UNIVERSE,
+  CatalogBook,
+  FirestoreBookOverride,
+  SiteSettings,
+  HeroSlideId,
+  mergeCatalogWithOverrides,
+  getBookPrimaryAction,
+} from "./data/catalog";
 
 // --- Firebase Error Handling ---
 enum OperationType {
@@ -171,11 +186,26 @@ function MainApp() {
   const [newsletterEmail, setNewsletterEmail] = useState("");
   const [isSubscribed, setIsSubscribed] = useState(false);
   const [isSubscribing, setIsSubscribing] = useState(false);
-  const [selectedSynopsis, setSelectedSynopsis] = useState<{ title: string; subtitle?: string; content: string; amazonLink?: string } | null>(null);
+  const [selectedSynopsis, setSelectedSynopsis] = useState<{
+    title: string;
+    subtitle?: string;
+    collectionLabel?: string;
+    quote?: string;
+    topics?: string[];
+    content: string;
+    amazonLink?: string;
+    book?: CatalogBook;
+  } | null>(null);
+  const [availabilityModal, setAvailabilityModal] = useState<{
+    isOpen: boolean;
+    mode: "single" | "collection";
+    books: CatalogBook[];
+  }>({ isOpen: false, mode: "single", books: [] });
+  const [isCatalogManagerOpen, setIsCatalogManagerOpen] = useState(false);
   const [isInterviewOpen, setIsInterviewOpen] = useState(false);
   const [isBlogReviewOpen, setIsBlogReviewOpen] = useState(false);
   const [isEventOpen, setIsEventOpen] = useState(false);
-  const [bookFilter, setBookFilter] = useState<"all" | "new" | "soon">("all");
+  const [bookFilter, setBookFilter] = useState<"all" | "thriller" | "science">("all");
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [isAuthReady, setIsAuthReady] = useState(false);
@@ -203,7 +233,7 @@ function MainApp() {
     }
     return DEFAULT_PUBLISHER_SEAL || null;
   });
-  const [bookData, setBookData] = useState<Record<string, { coverUrl?: string; spineColor?: string; coverUrlEn?: string; spineColorEn?: string }>>(() => {
+  const [bookData, setBookData] = useState<Record<string, FirestoreBookOverride>>(() => {
     if (typeof window !== "undefined") {
       try {
         const cached = localStorage.getItem("book_data_cache");
@@ -218,6 +248,22 @@ function MainApp() {
       }
     }
     return DEFAULT_BOOK_DATA;
+  });
+  const [siteSettings, setSiteSettings] = useState<SiteSettings>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const cached = localStorage.getItem("site_settings_cache");
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (parsed && typeof parsed === "object") {
+            return { ...DEFAULT_SITE_SETTINGS, ...parsed };
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return DEFAULT_SITE_SETTINGS;
   });
   const [visits, setVisits] = useState<VisitRecord[]>([]);
   const [isAnalyticsOpen, setIsAnalyticsOpen] = useState(false);
@@ -278,18 +324,19 @@ function MainApp() {
     return () => unsubscribe();
   }, []);
 
-  // Firestore Listener for Book Covers (Immediate public access)
+  // Firestore Listener for Book Catalog & Covers (Immediate public access, cached for zero flicker)
   useEffect(() => {
     const path = "books";
     const unsubscribe = onSnapshot(collection(db, path), (snapshot) => {
-      const data: Record<string, { coverUrl?: string; spineColor?: string; coverUrlEn?: string; spineColorEn?: string }> = {};
-      snapshot.forEach((doc) => {
-        const docData = doc.data();
-        data[doc.id] = {
+      const data: Record<string, FirestoreBookOverride> = {};
+      snapshot.forEach((docSnap) => {
+        const docData = docSnap.data() as FirestoreBookOverride;
+        data[docSnap.id] = {
+          ...docData,
           coverUrl: docData.coverUrl,
           spineColor: docData.spineColor,
           coverUrlEn: docData.coverUrlEn,
-          spineColorEn: docData.spineColorEn
+          spineColorEn: docData.spineColorEn,
         };
       });
       setBookData((prev) => {
@@ -302,7 +349,30 @@ function MainApp() {
         return merged;
       });
     }, (error) => {
-      handleFirestoreError(error, OperationType.GET, path);
+      console.debug("Books sync notice:", error);
+    });
+
+    return () => unsubscribe();
+  }, []);
+
+  // Firestore Listener for Site Launch Settings (hero priority & ticker messages)
+  useEffect(() => {
+    const path = "settings/site";
+    const unsubscribe = onSnapshot(doc(db, path), (snapshot) => {
+      if (snapshot.exists()) {
+        const data = snapshot.data() as Partial<SiteSettings>;
+        setSiteSettings((prev) => {
+          const merged = { ...prev, ...data };
+          try {
+            localStorage.setItem("site_settings_cache", JSON.stringify(merged));
+          } catch {
+            // ignore
+          }
+          return merged;
+        });
+      }
+    }, (error) => {
+      console.debug("Site settings sync notice:", error);
     });
 
     return () => unsubscribe();
@@ -495,6 +565,117 @@ function MainApp() {
     }
   };
 
+  const handleBookExtraAssetUpload = async (
+    e: ChangeEvent<HTMLInputElement>,
+    bookId: string,
+    assetType: "back" | "spine"
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onloadend = async () => {
+      const originalBase64 = reader.result as string;
+      const base64 = await compressImage(originalBase64, 700, 0.78);
+      const field = assetType === "back" ? "backCoverUrl" : "spineUrl";
+
+      setBookData((prev) => {
+        const updated = {
+          ...prev,
+          [bookId]: {
+            ...prev[bookId],
+            [field]: base64,
+            ...(assetType === "back" ? { isPreRendered3DMockup: false } : {}),
+          },
+        };
+        try {
+          localStorage.setItem("book_data_cache", JSON.stringify(updated));
+        } catch {
+          // ignore
+        }
+        return updated;
+      });
+
+      const path = `books/${bookId}`;
+      try {
+        await setDoc(
+          doc(db, "books", bookId),
+          {
+            [field]: base64,
+            ...(assetType === "back" ? { isPreRendered3DMockup: false } : {}),
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, path);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleCatalogAssetUpload = async (
+    e: ChangeEvent<HTMLInputElement>,
+    bookId: string,
+    assetType: "cover" | "coverEn" | "back" | "spine"
+  ) => {
+    if (assetType === "cover") {
+      await handleBookCoverUpload(e, bookId, false);
+    } else if (assetType === "coverEn") {
+      await handleBookCoverUpload(e, bookId, true);
+    } else {
+      await handleBookExtraAssetUpload(e, bookId, assetType);
+    }
+  };
+
+  const handleSaveBook = async (updatedBook: CatalogBook) => {
+    const { id, ...rest } = updatedBook;
+    // Strip undefined fields for Firestore compatibility
+    const sanitized = JSON.parse(JSON.stringify(rest));
+
+    setBookData((prev) => {
+      const merged = {
+        ...prev,
+        [id]: {
+          ...prev[id],
+          ...sanitized,
+        },
+      };
+      try {
+        localStorage.setItem("book_data_cache", JSON.stringify(merged));
+      } catch {
+        // ignore
+      }
+      return merged;
+    });
+
+    await setDoc(
+      doc(db, "books", id),
+      {
+        ...sanitized,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  };
+
+  const handleSaveSiteSettings = async (settings: SiteSettings) => {
+    setSiteSettings(settings);
+    try {
+      localStorage.setItem("site_settings_cache", JSON.stringify(settings));
+    } catch {
+      // ignore
+    }
+
+    await setDoc(
+      doc(db, "settings", "site"),
+      {
+        ...settings,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  };
+
   const isAdmin = user?.email === "miguemora100@gmail.com";
 
   // Automatically record anonymous page visit for author analytics
@@ -545,13 +726,13 @@ function MainApp() {
 
   const t = {
     es: {
-      nav: ["Inicio", "Libros", "Autor", "Trailers", "Prensa", "Reseñas", "Contacto"],
-      ids: ["inicio", "libros", "autor", "trailers", "prensa", "resenas", "contacto"],
+      nav: ["Inicio", "Libros", "El universo de la mente", "Autor", "Trailers", "Prensa", "Reseñas", "Contacto"],
+      ids: ["inicio", "libros", "universo-de-la-mente", "autor", "trailers", "prensa", "resenas", "contacto"],
       label: "BIENVENIDOS, QUERIDOS LECTORES",
       heroTitle1: "Miguel Morales",
       heroTitle2: "Moshiashvili",
       heroText:
-        "Escritor de thriller psicológico. Una voz que explora los límites de la mente, la memoria y la identidad a través del suspense.",
+        "Escritor de thriller psicológico, investigador doctoral en neurociencia y autor de divulgación científica.",
       cta1: "Descubrir libros",
       cta2: "Sobre el autor",
       cta3: "Contacto",
@@ -565,11 +746,11 @@ function MainApp() {
       aboutEyebrow: "Sobre el autor",
       aboutTitle: "",
       aboutText1:
-        "Miguel Morales Moshiashvili es escritor de thriller psicológico. Su fascinación por los mecanismos ocultos de la memoria, la identidad y la percepción de la realidad influye profundamente en sus historias.",
+        "Miguel Morales Moshiashvili es escritor de thriller psicológico, autor de divulgación científica e investigador doctoral en neurociencia en la Universidad de Tel Aviv. Su trabajo científico se centra en comprender los mecanismos del envejecimiento cerebral, la neuroplasticidad, la regulación epigenética y la respuesta del cerebro ante las lesiones isquémicas.",
       aboutText2:
-        "En sus novelas, la mente humana se convierte en un territorio lleno de sombras, donde los recuerdos pueden engañar, la verdad se fragmenta y cada secreto puede cambiarlo todo. A través de tramas intensas y atmósferas inquietantes, sus libros exploran los límites entre la realidad y la percepción, invitando al lector a adentrarse en historias donde nada es exactamente lo que parece.",
+        "Esa misma curiosidad por el funcionamiento de la mente inspira también su faceta literaria. Tanto en sus novelas como en sus libros de divulgación, explora los enigmas de la percepción, la memoria, la identidad, la conciencia y las fuerzas que moldean el comportamiento humano.",
       aboutText3:
-        "Cuando no está investigando los misterios del cerebro o escribiendo nuevas historias, Miguel se dedica a explorar la literatura, la psicología y las fuerzas invisibles que impulsan el comportamiento humano. Sus novelas buscan no solo entretener, sino también provocar una pregunta inquietante en el lector: ¿Qué ocurre cuando la mente deja de distinguir entre la verdad y la ilusión?",
+        "A través de la colección El universo de la mente, busca acercar los conocimientos de la neurociencia y la psicología al gran público con rigor científico y un lenguaje accesible. En sus thrillers psicológicos, la mente se convierte en un territorio donde la verdad se fragmenta, los recuerdos pueden engañar y nada es exactamente lo que parece.",
       trailersEyebrow: "Booktrailers",
       trailersTitle: "",
       pressEyebrow: "Prensa y actualidad",
@@ -588,28 +769,29 @@ function MainApp() {
       email: "Email",
       message: "Mensaje",
       send: "Enviar mensaje",
-      footer: "Thriller psicológico · Novelas · Web oficial",
+      footer: "Thriller psicológico · Divulgación científica · Web oficial",
       newsletterTitle: "Newsletter",
-      newsletterText: "Suscríbete para recibir noticias sobre nuevos lanzamientos y eventos exclusivos.",
+      newsletterText:
+        "Recibe las novedades literarias y científicas de Miguel Morales Moshiashvili, próximos lanzamientos, publicaciones y eventos exclusivos.",
       newsletterPlaceholder: "Tu email",
       newsletterButton: "Suscribirse",
       newsletterSuccess: "¡Gracias por suscribirte! Pronto recibirás novedades.",
       shareLabel: "Compartir:",
       filterAll: "Todos",
-      filterNew: "Novedades",
-      filterSoon: "Próximamente",
+      filterThriller: "Thriller psicológico",
+      filterScience: "Divulgación científica",
       privacyPolicy: "Política de Privacidad",
       sitemap: "Mapa del Sitio",
       followMe: "Sígueme en redes",
     },
     en: {
-      nav: ["Home", "Books", "Author", "Trailers", "Press", "Reviews", "Contact"],
-      ids: ["inicio", "libros", "autor", "trailers", "prensa", "resenas", "contacto"],
+      nav: ["Home", "Books", "El universo de la mente", "Author", "Trailers", "Press", "Reviews", "Contact"],
+      ids: ["inicio", "libros", "universo-de-la-mente", "autor", "trailers", "prensa", "resenas", "contacto"],
       label: "WELCOME, DEAR READERS",
       heroTitle1: "Miguel Morales",
       heroTitle2: "Moshiashvili",
       heroText:
-        "Psychological thriller writer. A voice exploring the limits of the mind, memory, and identity through suspense.",
+        "Psychological thriller writer, doctoral researcher in neuroscience, and popular-science author.",
       cta1: "Discover books",
       cta2: "About the author",
       cta3: "Contact",
@@ -623,11 +805,11 @@ function MainApp() {
       aboutEyebrow: "About the author",
       aboutTitle: "",
       aboutText1:
-        "Miguel Morales Moshiashvili is a psychological thriller writer. His fascination with the hidden mechanisms of memory, identity, and the perception of reality deeply influences his stories.",
+        "Miguel Morales Moshiashvili is a psychological thriller writer, popular-science author, and doctoral researcher in neuroscience at Tel Aviv University. His scientific research focuses on understanding the mechanisms of brain aging, neuroplasticity, epigenetic regulation, and the brain's response to ischemic injury.",
       aboutText2:
-        "In his novels, the human mind becomes a territory full of shadows, where memories can deceive, truth is fragmented, and every secret can change everything. Through intense plots and unsettling atmospheres, his books explore the boundaries between reality and perception, inviting the reader to enter stories where nothing is exactly what it seems.",
+        "That same curiosity about how the mind works also inspires his literary path. Across both his novels and popular-science books, he explores the enigmas of perception, memory, identity, consciousness, and the forces shaping human behavior.",
       aboutText3:
-        "When he is not investigating the mysteries of the brain or writing new stories, Miguel is dedicated to exploring literature, psychology, and the invisible forces that drive human behavior. His novels seek not only to entertain but also to provoke a disturbing question in the reader: What happens when the mind stops distinguishing between truth and illusion?",
+        "Through the collection El universo de la mente, he brings insights from neuroscience and psychology to general readers with scientific rigor and accessible language. In his psychological thrillers, the mind becomes a landscape where truth fractures, memories deceive, and nothing is quite as it seems.",
       trailersEyebrow: "Booktrailers",
       trailersTitle: "",
       pressEyebrow: "Press & updates",
@@ -646,68 +828,119 @@ function MainApp() {
       email: "Email",
       message: "Message",
       send: "Send message",
-      footer: "Psychological thriller · Novels · Official website",
+      footer: "Psychological thriller · Popular science · Official website",
       newsletterTitle: "Newsletter",
-      newsletterText: "Subscribe to receive news about new releases and exclusive events.",
+      newsletterText:
+        "Receive literary and scientific updates from Miguel Morales Moshiashvili, upcoming releases, publications, and exclusive events.",
       newsletterPlaceholder: "Your email",
       newsletterButton: "Subscribe",
       newsletterSuccess: "Thank you for subscribing! You will receive updates soon.",
       shareLabel: "Share:",
       filterAll: "All",
-      filterNew: "New",
-      filterSoon: "Coming Soon",
+      filterThriller: "Psychological thriller",
+      filterScience: "Popular science",
       privacyPolicy: "Privacy Policy",
       sitemap: "Sitemap",
       followMe: "Follow me",
     },
   };
 
-  const books = [
-    {
-      id: "el-senuelo",
-      title: "El Señuelo",
-      titleEn: "The Decoy",
-      subtitle: "Un thriller psicológico inquietante",
-      subtitleEn: "An unsettling psychological thriller",
-      description:
-        "Una historia de secretos, manipulación y verdad fragmentada, donde cada página empuja al lector a dudar de todo.",
-      descriptionEn:
-        "A story of secrets, manipulation and fractured truth, where every page pushes the reader to doubt everything.",
-      synopsis: "Clara sabía que toda fantasía tiene un precio. Pero nunca imaginó que el suyo sería un cadáver en la alfombra y una botella de vino envenenada. De la noche a la mañana, la escort de lujo más cotizada de la ciudad se convierte en la presa más buscada. Su única esperanza es Luis: un policía que ha perdido su placa, su familia y sus ganas de vivir. Juntos, deberán desentrañar una red de mentiras que nace en los despachos del poder y termina en los pasillos de una clínica psiquiátrica. Una red donde el verdadero asesino no usa armas, sino que manipula las heridas del pasado. En este juego de espejos, nadie es inocente. Y la verdad... la verdad es el señuelo más peligroso de todos. ¿Hasta dónde llegarías para dejar de huir?",
-      synopsisEn: "Clara Stein wakes up covered in blood. Beside her lies the lifeless body of Andrés Artiaga—the charismatic heir to one of the most powerful and influential families in the city. She remembers nothing. No memory of the night. No memory of the murder. Yet every piece of evidence points directly at her. Within hours, the police begin to close in, and the powerful Artiaga family starts pulling strings behind the scenes, determined to control the narrative and protect their legacy. Suddenly, Clara finds herself trapped inside a dangerous web of suspicion, power, and deception. With no one she can trust, she has only one choice left: run. But escaping is only the beginning. As Clara retraces the final hours before Andrés’s death, she uncovers a world hidden beneath the city’s polished surface—a world of secrets, manipulation, jealousy, forbidden relationships, and dark business deals where loyalty is fragile and betrayal is never far away. Someone knew about their secret affair. Someone had a reason to want Andrés dead. And someone is making sure the blame falls squarely on her. What begins as a desperate search for the truth quickly turns into a tense psychological thriller where every discovery leads deeper into danger and every answer raises new questions. Because in a world ruled by power, lies, and hidden motives, nothing is ever as it seems. And the most dangerous secret of all… may be the truth about what really happened that night.",
-      cta: "Comprar en Amazon",
-      ctaEn: "Buy on Amazon",
-      note: "Disponible en Kindle y tapa blanda",
-      noteEn: "Available in Kindle and paperback",
-      link: "https://www.amazon.com/dp/B0GR1DZ5JC",
-      linkEn: "https://www.amazon.com/dp/B0GSCGFBS8?dplnkId=f65997f5-f5e3-42ad-bc43-bc96204486b1&nodl=1",
-      image: DEFAULT_BOOK_DATA["el-senuelo"]?.coverUrl || "/el_senuelo_mockup.png",
-      imageEn: DEFAULT_BOOK_DATA["el-senuelo"]?.coverUrlEn || "/el_senuelo_mockup.png",
-      status: "new"
-    },
-    {
-      id: "el-efecto-strauss",
-      title: "El Efecto Strauss",
-      titleEn: "The Strauss Effect",
-      subtitle: "Oscuro. Elegante. Adictivo.",
-      subtitleEn: "Dark. Elegant. Addictive.",
-      description:
-        "Una novela de identidad, obsesión y memoria, construida con una atmósfera envolvente y una tensión que no da tregua.",
-      descriptionEn:
-        "A novel of identity, obsession and memory, built with immersive atmosphere and relentless tension.",
-      synopsis: "Un escritor famoso, en la cima de su carrera, interrumpe de pronto su actividad creativa. Durante cinco años no sale de su pluma ni un solo libro nuevo. A pesar de su éxito mundial, nadie ha visto jamás el rostro del popular autor. Sus intereses siempre y en todas partes han sido representados por un agente literario no menos enigmático. Hubo un tiempo en que en los círculos bohemios circulaban rumores de que se trataba de la misma persona. A una colaboradora externa de una gran editorial, devota admiradora del misterioso escritor, se le presenta la oportunidad de averiguar cuán ciertos son esos rumores. Pero para entrar en la casa del autor como asistente personal, la joven, al igual que los demás aspirantes, deberá superar una pequeña prueba: escribir un relato que comience con las palabras: «Deténme, o todo se repetirá».",
-      synopsisEn: "A famous writer, at the peak of his career, suddenly interrupts his creative activity. For five years, not a single new book has come from his pen. Despite his worldwide success, no one has ever seen the popular author's face. His interests have always and everywhere been represented by a no less enigmatic literary agent. There was a time when rumors circulated in bohemian circles that they were the same person. An external collaborator of a major publishing house, a devoted admirer of the mysterious writer, is presented with the opportunity to find out how true those rumors are. But to enter the author's house as a personal assistant, the young woman, like the other applicants, must pass a small test: write a story that begins with the words: 'Stop me, or everything will repeat itself'.",
-      cta: "Comprar en Amazon",
-      ctaEn: "Buy on Amazon",
-      note: "Disponible en Kindle y tapa blanda",
-      noteEn: "Available in Kindle and paperback",
-      link: "https://www.amazon.com/dp/B0H38TPVHL",
-      linkEn: "https://www.amazon.com/dp/B0H38TPVHL",
-      image: DEFAULT_BOOK_DATA["el-efecto-strauss"]?.coverUrl || "/el_efecto_strauss_mockup.png",
-      imageEn: DEFAULT_BOOK_DATA["el-efecto-strauss"]?.coverUrlEn || "/el_efecto_strauss_mockup.png",
-      status: "new"
-    },
-  ];
+  // Single centralized catalog merged with Firestore overrides
+  const catalogBooks = useMemo(
+    () => mergeCatalogWithOverrides(DEFAULT_CATALOG, bookData),
+    [bookData]
+  );
+
+  const visibleBooks = useMemo(
+    () => catalogBooks.filter((b) => b.visible),
+    [catalogBooks]
+  );
+
+  const collectionBooks = useMemo(
+    () => visibleBooks.filter((b) => b.collectionId === COLLECTION_MIND_UNIVERSE.id),
+    [visibleBooks]
+  );
+
+  const openBookSynopsis = (book: CatalogBook) => {
+    const directUrl =
+      language === "es"
+        ? book.directAmazonUrlEs
+        : book.directAmazonUrlEn || book.directAmazonUrlEs;
+    setSelectedSynopsis({
+      title: language === "es" ? book.title : book.titleEn,
+      subtitle: language === "es" ? book.subtitleEs : book.subtitleEn,
+      collectionLabel: book.collectionNameEs
+        ? language === "es"
+          ? book.collectionNameEs
+          : book.collectionNameEn
+        : undefined,
+      quote: language === "es" ? book.promoQuoteEs : book.promoQuoteEn,
+      topics: language === "es" ? book.topicsEs : book.topicsEn,
+      content:
+        language === "es"
+          ? book.synopsisEs
+          : book.synopsisEn || book.synopsisEs,
+      amazonLink: directUrl,
+      book,
+    });
+  };
+
+  const openSingleBookAvailability = (book: CatalogBook) => {
+    setAvailabilityModal({ isOpen: true, mode: "single", books: [book] });
+  };
+
+  const openCollectionAvailability = () => {
+    setAvailabilityModal({
+      isOpen: true,
+      mode: "collection",
+      books: collectionBooks,
+    });
+  };
+
+  // Dynamic SEO metadata & deep-link support (?coleccion=universo-de-la-mente, ?libro=<slug>)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const coleccionParam = params.get("coleccion");
+    const libroParam = params.get("libro");
+    const metaDesc = document.querySelector('meta[name="description"]');
+
+    if (libroParam) {
+      const target = catalogBooks.find((b) => b.slug === libroParam || b.id === libroParam);
+      if (target) {
+        document.title = `${target.title} | Miguel Morales Moshiashvili`;
+        if (metaDesc) metaDesc.setAttribute("content", target.descriptionEs);
+        setTimeout(() => {
+          const el =
+            document.getElementById(`coleccion-${target.slug}`) ||
+            document.getElementById(target.id);
+          if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+        }, 250);
+        return;
+      }
+    }
+
+    if (coleccionParam === "universo-de-la-mente") {
+      document.title =
+        "El universo de la mente | Miguel Morales Moshiashvili";
+      if (metaDesc) {
+        metaDesc.setAttribute(
+          "content",
+          "Colección de divulgación científica de Miguel Morales Moshiashvili sobre neurociencia, psicología y comportamiento humano."
+        );
+      }
+      setTimeout(() => {
+        const el = document.getElementById("universo-de-la-mente");
+        if (el) el.scrollIntoView({ behavior: "smooth" });
+      }, 250);
+      return;
+    }
+
+    document.title =
+      language === "es"
+        ? "Miguel Morales Moshiashvili | Thriller psicológico y divulgación científica"
+        : "Miguel Morales Moshiashvili | Psychological Thriller & Popular Science";
+  }, [catalogBooks, language]);
 
   const reviews = [
     {
@@ -760,7 +993,47 @@ function MainApp() {
   const [isHeroPaused, setIsHeroPaused] = useState(false);
   const [slideProgress, setSlideProgress] = useState(0);
 
-  const heroSlides = [
+  const baseHeroSlides: Array<{
+    id: HeroSlideId;
+    badge: string;
+    badgeHighlight: boolean;
+    category: string;
+    title: string;
+    titleSpan?: string;
+    subtitle: string;
+    quote: string;
+    desc: string;
+    bgImage: string;
+    accentGlow: string;
+    bookId?: string;
+    amazonUrl?: string;
+    trailerUrl?: string;
+    isBook?: boolean;
+    isCollection?: boolean;
+    isAuthor?: boolean;
+  }> = [
+    {
+      id: "universo-de-la-mente",
+      badge: language === "es" ? "Nueva colección · Divulgación científica" : "New collection · Popular science",
+      badgeHighlight: true,
+      category: language === "es" ? "DICIEMBRE DE 2026" : "DECEMBER 2026",
+      title: "El universo de la mente",
+      subtitle:
+        language === "es"
+          ? "Los misterios del cerebro, la percepción y el comportamiento humano."
+          : "The mysteries of the brain, perception, and human behavior.",
+      quote:
+        language === "es"
+          ? "¿Cómo construye el cerebro nuestra realidad? ¿Hasta qué punto somos conscientes de las fuerzas que influyen en nuestras decisiones?"
+          : "How does the brain construct our reality? To what extent are we aware of the forces influencing our decisions?",
+      desc:
+        language === "es"
+          ? "Descubre una colección que explora los mecanismos de la mente humana desde la neurociencia y la psicología."
+          : "Discover a collection exploring the mechanisms of the human mind through neuroscience and psychology.",
+      bgImage: neuroCollectionBackdrop,
+      accentGlow: "rgba(14, 116, 144, 0.28)",
+      isCollection: true,
+    },
     {
       id: "el-efecto-strauss",
       badge: "Best Seller",
@@ -801,19 +1074,38 @@ function MainApp() {
       id: "autor",
       badge: language === "es" ? "Sobre el Autor" : "About the Author",
       badgeHighlight: false,
-      category: language === "es" ? "THRILLER PSICOLÓGICO" : "PSYCHOLOGICAL THRILLER",
+      category: language === "es" ? "LITERATURA Y NEUROCIENCIA" : "LITERATURE & NEUROSCIENCE",
       title: "Miguel Morales",
       titleSpan: "Moshiashvili",
-      subtitle: language === "es" ? "Explorando los límites de la mente y la memoria" : "Exploring the boundaries of the mind and memory",
-      quote: language === "es" ? "«¿Qué ocurre cuando la mente deja de distinguir entre la verdad y la ilusión?»" : "«What happens when the mind ceases to distinguish between truth and illusion?»",
-      desc: language === "es"
-        ? "Escritor de thriller psicológico. Su fascinación por los mecanismos ocultos de la memoria y la identidad forja novelas de suspense con una profundidad psicológica única."
-        : "Psychological thriller writer. His fascination with the hidden mechanisms of memory and identity crafts suspense novels with singular psychological depth.",
+      subtitle:
+        language === "es"
+          ? "Thriller psicológico y divulgación científica"
+          : "Psychological thriller and popular science",
+      quote:
+        language === "es"
+          ? "«¿Qué ocurre cuando la mente deja de distinguir entre la verdad y la ilusión?»"
+          : "«What happens when the mind ceases to distinguish between truth and illusion?»",
+      desc:
+        language === "es"
+          ? "Escritor de thriller psicológico e investigador doctoral en neurociencia en la Universidad de Tel Aviv. Ambas facetas convergen en los misterios de la mente humana."
+          : "Psychological thriller writer and doctoral researcher in neuroscience at Tel Aviv University. Both paths converge on the mysteries of the human mind.",
       bgImage: "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&q=80&w=1920",
       accentGlow: "rgba(168, 85, 247, 0.22)",
       isAuthor: true,
-    }
+    },
   ];
+
+  // Prioritize slide selected by author in admin settings without removing any slide
+  const heroSlides = useMemo(() => {
+    const priority = baseHeroSlides.find((s) => s.id === siteSettings.heroPrioritySlide);
+    if (!priority) return baseHeroSlides;
+    return [priority, ...baseHeroSlides.filter((s) => s.id !== priority.id)];
+  }, [language, siteSettings.heroPrioritySlide]);
+
+  useEffect(() => {
+    setHeroSlide(0);
+    setSlideProgress(0);
+  }, [siteSettings.heroPrioritySlide]);
 
   useEffect(() => {
     if (isHeroPaused) return;
@@ -845,6 +1137,7 @@ function MainApp() {
   };
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="min-h-screen bg-[#0c1017] text-neutral-100 font-sans selection:bg-amber-400 selection:text-black scroll-smooth">
       {/* Page Reveal Overlay */}
       <motion.div
@@ -857,13 +1150,13 @@ function MainApp() {
 
       {/* Navigation */}
       <header className="sticky top-0 z-50 border-b border-white/10 bg-[#0c1017]/85 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-6 py-4">
+        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6 py-4">
           <motion.div 
             initial={{ opacity: 0, x: -20 }}
             animate={{ opacity: 1, x: 0 }}
-            className="flex items-center gap-4" 
+            className="flex items-center gap-3 shrink-0" 
           >
-            <div className="group relative h-10 w-10 rounded-full overflow-hidden border border-white/10 bg-neutral-800 cursor-pointer">
+            <div className="group relative h-10 w-10 rounded-full overflow-hidden border border-white/10 bg-neutral-800 cursor-pointer shrink-0">
               <img 
                 src={authorPhoto || DEFAULT_AUTHOR_PHOTO} 
                 alt="Miguel Morales" 
@@ -883,34 +1176,42 @@ function MainApp() {
             </div>
           </motion.div>
 
-            <div className="flex items-center gap-4 md:gap-8">
-              <nav className="hidden md:flex gap-8 text-sm text-neutral-400 font-medium">
+            <div className="flex items-center gap-3 xl:gap-5 min-w-0">
+              <nav className="hidden lg:flex items-center gap-4 xl:gap-6 text-[13px] xl:text-sm text-neutral-300 font-medium">
                 {ui.nav.map((item, index) => (
                   <a 
                     key={item} 
                     href={`#${ui.ids[index]}`} 
-                    className="hover:text-white transition-colors duration-200"
+                    className={`whitespace-nowrap shrink-0 transition-colors duration-200 ${
+                      ui.ids[index] === "universo-de-la-mente"
+                        ? "text-amber-200/95 hover:text-cyan-200"
+                        : "hover:text-white"
+                    }`}
                   >
                     {item}
                   </a>
                 ))}
               </nav>
               
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 {isAdmin && (
                   <>
+                    <button
+                      onClick={() => setIsCatalogManagerOpen(true)}
+                      className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300 hover:bg-amber-500/20 hover:border-amber-400/50 transition-all text-[10px] font-bold tracking-wider"
+                      title={language === "es" ? "Gestionar catálogo, portada y franja de novedades" : "Manage catalog, hero & ticker"}
+                    >
+                      <SlidersHorizontal size={12} />
+                      <span className="hidden sm:inline">{language === "es" ? "Catálogo" : "Catalog"}</span>
+                    </button>
                     <button 
                       onClick={() => setIsAnalyticsOpen(true)}
                       className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 hover:bg-cyan-500/20 hover:border-cyan-400/50 transition-all text-[10px] font-bold tracking-wider shadow-[0_0_12px_rgba(6,182,212,0.15)] group"
                       title={language === "es" ? "Analítica privada de visitas (Solo visible para ti)" : "Private visitor analytics (Visible only to you)"}
                     >
                       <Activity size={13} className="text-cyan-400 group-hover:scale-110 transition-transform animate-pulse" />
-                      <span>{visits.length} {language === "es" ? "visitas" : "visits"}</span>
+                      <span>{visits.length}</span>
                     </button>
-                    <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-[9px] font-black uppercase tracking-widest text-emerald-400">
-                      <div className="w-1 h-1 rounded-full bg-emerald-500 animate-pulse" />
-                      Admin
-                    </div>
                   </>
                 )}
                 {user ? (
@@ -947,29 +1248,34 @@ function MainApp() {
                 </div>
               </div>
 
-            {/* Mobile Menu Toggle */}
+            {/* Mobile/Tablet Menu Toggle */}
             <button 
-              className="md:hidden p-2 text-neutral-400 hover:text-white"
+              className="lg:hidden p-2 text-neutral-300 hover:text-white shrink-0"
               onClick={() => setIsMenuOpen(!isMenuOpen)}
+              aria-label={isMenuOpen ? "Cerrar menú" : "Abrir menú"}
             >
               {isMenuOpen ? <X size={24} /> : <Menu size={24} />}
             </button>
           </div>
         </div>
 
-        {/* Mobile Menu */}
+        {/* Mobile/Tablet Menu */}
         {isMenuOpen && (
           <motion.div 
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
-            className="md:hidden border-t border-white/10 bg-neutral-950 px-6 py-8 space-y-6"
+            className="lg:hidden border-t border-white/10 bg-neutral-950 px-6 py-8 space-y-5"
           >
             {ui.nav.map((item, index) => (
               <a 
                 key={item} 
                 href={`#${ui.ids[index]}`} 
                 onClick={() => setIsMenuOpen(false)}
-                className="block text-xl font-medium text-neutral-300 hover:text-white"
+                className={`block text-lg font-medium ${
+                  ui.ids[index] === "universo-de-la-mente"
+                    ? "text-amber-200 hover:text-cyan-200"
+                    : "text-neutral-300 hover:text-white"
+                }`}
               >
                 {item}
               </a>
@@ -1068,10 +1374,12 @@ function MainApp() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -15 }}
               transition={{ duration: 0.55, ease: "easeOut" }}
-              className="grid gap-10 md:gap-16 lg:grid-cols-12 items-center"
+              className={`grid gap-10 lg:grid-cols-12 items-center ${
+                heroSlides[heroSlide].isCollection ? "md:gap-12 lg:gap-8 xl:gap-12" : "md:gap-16"
+              }`}
             >
               {/* Left Column: Text & CTAs */}
-              <div className="lg:col-span-7 space-y-6">
+              <div className={`${heroSlides[heroSlide].isCollection ? "lg:col-span-6" : "lg:col-span-7"} space-y-6`}>
                 {/* Badge & Category */}
                 <div className="flex flex-wrap items-center gap-3">
                   <span className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[10px] md:text-xs font-black uppercase tracking-widest border ${
@@ -1114,7 +1422,25 @@ function MainApp() {
 
                 {/* Action Buttons */}
                 <div className="flex flex-wrap items-center gap-3 pt-2">
-                  {heroSlides[heroSlide].isBook ? (
+                  {heroSlides[heroSlide].isCollection ? (
+                    <>
+                      <a
+                        href="#universo-de-la-mente"
+                        className="inline-flex items-center gap-2 rounded-2xl bg-white px-7 py-3.5 text-xs sm:text-sm font-bold text-neutral-950 shadow-xl shadow-white/10 transition hover:scale-105 hover:bg-neutral-100"
+                      >
+                        <BookOpen size={16} />
+                        {language === "es" ? "Descubrir la colección" : "Discover the collection"}
+                      </a>
+                      <button
+                        type="button"
+                        onClick={openCollectionAvailability}
+                        className="inline-flex items-center gap-2 rounded-2xl border border-amber-400/40 bg-amber-500/10 backdrop-blur-md px-6 py-3.5 text-xs sm:text-sm font-bold text-amber-100 transition hover:bg-amber-500/20 hover:border-amber-300/60 hover:scale-105 cursor-pointer"
+                      >
+                        <Clock size={15} className="text-amber-300" />
+                        {language === "es" ? "Reservar en Amazon" : "Pre-order on Amazon"}
+                      </button>
+                    </>
+                  ) : heroSlides[heroSlide].isBook ? (
                     <>
                       {heroSlides[heroSlide].amazonUrl && (
                         <a 
@@ -1140,15 +1466,8 @@ function MainApp() {
                       <button 
                         type="button"
                         onClick={() => {
-                          const currentBook = books.find(b => b.id === heroSlides[heroSlide].bookId);
-                          if (currentBook) {
-                            setSelectedSynopsis({
-                              title: language === "es" ? currentBook.title : (currentBook.titleEn || currentBook.title),
-                              subtitle: language === "es" ? currentBook.subtitle : (currentBook.subtitleEn || currentBook.subtitle),
-                              content: language === "es" ? (currentBook.synopsis || "") : (currentBook.synopsisEn || currentBook.synopsis || ""),
-                              amazonLink: language === "es" ? currentBook.link : (currentBook.linkEn || currentBook.link)
-                            });
-                          }
+                          const currentBook = catalogBooks.find(b => b.id === heroSlides[heroSlide].bookId);
+                          if (currentBook) openBookSynopsis(currentBook);
                         }}
                         className="inline-flex items-center gap-2 rounded-2xl border border-white/20 bg-white/5 backdrop-blur-md px-5 py-3.5 text-xs sm:text-sm font-semibold text-neutral-200 transition hover:text-white hover:bg-white/15 hover:border-white/40 hover:scale-105 cursor-pointer shadow-lg"
                       >
@@ -1183,17 +1502,45 @@ function MainApp() {
                 </div>
               </div>
 
-              {/* Right Column: 3D Book Mockup or Author Portrait */}
-              <div className="lg:col-span-5 flex justify-center py-6">
-                {heroSlides[heroSlide].isBook ? (() => {
+              {/* Right Column: Collection Dual Mockup, 3D Book Mockup or Author Portrait */}
+              <div className={`${heroSlides[heroSlide].isCollection ? "lg:col-span-6" : "lg:col-span-5"} flex justify-center py-4`}>
+                {heroSlides[heroSlide].isCollection ? (
+                  <div className="relative w-full flex items-center justify-center py-2">
+                    <div className="pointer-events-none absolute inset-x-6 bottom-6 h-20 rounded-full bg-cyan-900/35 blur-3xl" />
+                    <div className="relative flex flex-row flex-nowrap items-start justify-center gap-4 sm:gap-7 lg:gap-5 xl:gap-9 max-[520px]:scale-[0.76] max-[520px]:origin-top max-[520px]:-mb-20">
+                      {collectionBooks.slice(0, 2).map((cBook) => (
+                        <div key={cBook.id} className="relative flex shrink-0 justify-center">
+                          <Book3DMockup
+                            id={cBook.id}
+                            title={cBook.title}
+                            titleEn={cBook.titleEn}
+                            subtitle={cBook.subtitleEs}
+                            subtitleEn={cBook.subtitleEn}
+                            synopsis={cBook.synopsisEs}
+                            synopsisEn={cBook.synopsisEn}
+                            coverUrl={language === "es" ? cBook.coverUrl : cBook.coverUrlEn || cBook.coverUrl}
+                            backCoverUrl={cBook.backCoverUrl}
+                            spineUrl={cBook.spineUrl}
+                            spineColor={language === "es" ? cBook.spineColor : cBook.spineColorEn || cBook.spineColor}
+                            language={language}
+                            isAdmin={false}
+                            isPreRendered3DMockup={cBook.isPreRendered3DMockup}
+                            collectionAccent="science"
+                            editionLabel="CIENCIA"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : heroSlides[heroSlide].isBook ? (() => {
                   const bookId = heroSlides[heroSlide].bookId!;
-                  const currentBook = books.find(b => b.id === bookId) || books[1];
-                  const heroCoverUrl = language === "es" 
-                    ? (bookData[bookId]?.coverUrl || currentBook.image) 
-                    : (bookData[bookId]?.coverUrlEn || currentBook.imageEn || currentBook.image);
-                  const heroSpineColor = language === "es" 
-                    ? bookData[bookId]?.spineColor 
-                    : bookData[bookId]?.spineColorEn;
+                  const currentBook = catalogBooks.find(b => b.id === bookId) || catalogBooks[0];
+                  const heroCoverUrl = language === "es"
+                    ? currentBook.coverUrl
+                    : currentBook.coverUrlEn || currentBook.coverUrl;
+                  const heroSpineColor = language === "es"
+                    ? currentBook.spineColor
+                    : currentBook.spineColorEn || currentBook.spineColor;
 
                   return (
                     <div className="w-full max-w-[270px] sm:max-w-[300px] flex justify-center">
@@ -1201,15 +1548,19 @@ function MainApp() {
                         id={bookId}
                         title={currentBook.title}
                         titleEn={currentBook.titleEn}
-                        subtitle={currentBook.subtitle}
+                        subtitle={currentBook.subtitleEs}
                         subtitleEn={currentBook.subtitleEn}
-                        synopsis={currentBook.synopsis}
+                        synopsis={currentBook.synopsisEs}
                         synopsisEn={currentBook.synopsisEn}
                         coverUrl={heroCoverUrl}
+                        backCoverUrl={currentBook.backCoverUrl}
+                        spineUrl={currentBook.spineUrl}
                         spineColor={heroSpineColor}
                         language={language}
                         isAdmin={isAdmin}
+                        isPreRendered3DMockup={currentBook.isPreRendered3DMockup}
                         onCoverUpload={(e, isEn) => handleBookCoverUpload(e, bookId, isEn)}
+                        onExtraAssetUpload={(e, assetType) => handleBookExtraAssetUpload(e, bookId, assetType)}
                         isHero={true}
                       />
                     </div>
@@ -1243,11 +1594,10 @@ function MainApp() {
                           Miguel Morales Moshiashvili
                         </div>
                         <div className="text-xs text-amber-300/90 font-medium mt-1">
-                          {language === "es" ? "Escritor de thriller psicológico" : "Psychological thriller writer"}
+                          {language === "es" ? "Thriller psicológico · Neurociencia" : "Psychological thriller · Neuroscience"}
                         </div>
                       </div>
                     </div>
-                    {/* Shadow */}
                     <div className="absolute -bottom-6 left-6 right-6 h-8 bg-black/85 blur-3xl rounded-full opacity-60" />
                   </div>
                 )}
@@ -1255,16 +1605,41 @@ function MainApp() {
             </motion.div>
           </AnimatePresence>
         </div>
+
+        {/* Minimal Carousel Slide Indicators & Pause Toggle */}
+        <div className="mx-auto w-full max-w-7xl px-6 pt-6 relative z-20 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5">
+            {heroSlides.map((slide, idx) => (
+              <button
+                key={slide.id}
+                type="button"
+                onClick={() => goToSlide(idx)}
+                aria-label={slide.title}
+                className={`h-1.5 rounded-full transition-all duration-300 ${
+                  idx === heroSlide
+                    ? "w-10 bg-amber-300"
+                    : "w-4 bg-white/25 hover:bg-white/50"
+                }`}
+              />
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsHeroPaused((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/30 px-3 py-1 text-[10px] uppercase tracking-wider text-neutral-300 hover:text-white hover:border-white/35 transition-colors"
+            aria-label={isHeroPaused ? "Reanudar carrusel" : "Pausar carrusel"}
+          >
+            {isHeroPaused ? <Play size={11} /> : <Pause size={11} />}
+            <span>{isHeroPaused ? (language === "es" ? "Reanudar" : "Play") : (language === "es" ? "Pausar" : "Pause")}</span>
+          </button>
+        </div>
       </section>
 
-      {/* Cintillo continuo en movimiento - Novela en curso (Continuous Marquee Ticker) */}
+      {/* Cintillo continuo en movimiento - Alterna nueva colección y próxima novela */}
       <div className="relative z-30 border-y border-amber-500/30 bg-[#0e1422] py-4 overflow-hidden shadow-2xl backdrop-blur-md">
-        {/* Soft edge fade masks for seamless entering/exiting */}
         <div className="absolute inset-y-0 left-0 w-24 md:w-36 bg-gradient-to-r from-[#0c1017] to-transparent z-10 pointer-events-none" />
         <div className="absolute inset-y-0 right-0 w-24 md:w-36 bg-gradient-to-l from-[#0c1017] to-transparent z-10 pointer-events-none" />
-        
-        {/* Amber cinematic undertone */}
-        <div className="absolute inset-0 bg-gradient-to-r from-amber-500/5 via-amber-900/10 to-amber-500/5 pointer-events-none" />
+        <div className="absolute inset-0 bg-gradient-to-r from-cyan-950/20 via-amber-900/10 to-cyan-950/20 pointer-events-none" />
 
         <motion.div
           className="flex w-max items-center whitespace-nowrap"
@@ -1272,32 +1647,53 @@ function MainApp() {
           transition={{
             repeat: Infinity,
             ease: "linear",
-            duration: 34,
+            duration: siteSettings.tickerMode === "both" ? 48 : 34,
           }}
         >
           {[...Array(4)].map((_, i) => (
-            <div key={i} className="flex items-center gap-8 md:gap-12 pr-8 md:pr-12 text-xs md:text-sm tracking-[0.25em] font-serif uppercase">
-              <span className="inline-flex items-center gap-2.5 font-bold text-amber-300 drop-shadow-[0_0_12px_rgba(245,158,11,0.35)]">
-                <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500" />
-                </span>
-                <Sparkles size={14} className="text-amber-400" />
-                {language === "es" ? "PRÓXIMAMENTE: NUEVA NOVELA EN CURSO" : "COMING SOON: NEW NOVEL IN PROGRESS"}
-              </span>
-              <span className="text-amber-500/40 font-sans text-xs">✦</span>
-              <span className="text-slate-200 font-medium tracking-[0.3em]">
-                {language === "es" ? "THRILLER PSICOLÓGICO · EN FASE DE CREACIÓN" : "PSYCHOLOGICAL THRILLER · IN PROGRESS"}
-              </span>
-              <span className="text-amber-500/40 font-sans text-xs">✦</span>
-              <span className="text-slate-400 tracking-[0.25em]">
-                MIGUEL MORALES MOSHIASHVILI
-              </span>
-              <span className="text-amber-500/40 font-sans text-xs">✦</span>
-              <span className="text-amber-200/90 italic font-serif tracking-[0.15em] lowercase first-letter:uppercase">
-                {language === "es" ? "«Donde los recuerdos se quiebran, comienza el juego»" : "«Where memories shatter, the game begins»"}
-              </span>
-              <span className="text-amber-500/40 font-sans text-xs">✦</span>
+            <div key={i} className="flex items-center gap-8 md:gap-12 pr-8 md:pr-12 text-xs md:text-sm tracking-[0.22em] font-serif uppercase">
+              {(siteSettings.tickerMode === "both" || siteSettings.tickerMode === "collection") && (
+                <>
+                  <a
+                    href="#universo-de-la-mente"
+                    className="inline-flex items-center gap-2.5 font-bold text-amber-300 hover:text-cyan-200 transition-colors drop-shadow-[0_0_12px_rgba(245,158,11,0.3)]"
+                  >
+                    <span className="relative flex h-2 w-2">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-70" />
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-400" />
+                    </span>
+                    <Sparkles size={14} className="text-amber-400" />
+                    {language === "es"
+                      ? siteSettings.collectionTickerEs
+                      : siteSettings.collectionTickerEn}
+                  </a>
+                  <span className="text-amber-500/40 font-sans text-xs">✦</span>
+                </>
+              )}
+
+              {(siteSettings.tickerMode === "both" || siteSettings.tickerMode === "novel") && (
+                <>
+                  <span className="inline-flex items-center gap-2.5 font-bold text-slate-200">
+                    <Sparkles size={13} className="text-amber-400" />
+                    {language === "es"
+                      ? siteSettings.novelTickerEs
+                      : siteSettings.novelTickerEn}
+                  </span>
+                  <span className="text-amber-500/40 font-sans text-xs">✦</span>
+                  <span className="text-slate-300 font-medium tracking-[0.25em]">
+                    {language === "es"
+                      ? siteSettings.novelTickerTagEs
+                      : siteSettings.novelTickerTagEn}
+                  </span>
+                  <span className="text-amber-500/40 font-sans text-xs">✦</span>
+                  <span className="text-amber-200/90 italic font-serif tracking-[0.14em] lowercase first-letter:uppercase">
+                    {language === "es"
+                      ? siteSettings.novelTickerQuoteEs
+                      : siteSettings.novelTickerQuoteEn}
+                  </span>
+                  <span className="text-amber-500/40 font-sans text-xs">✦</span>
+                </>
+              )}
             </div>
           ))}
         </motion.div>
@@ -1340,7 +1736,13 @@ function MainApp() {
               onClick={() => setIsFilterOpen(!isFilterOpen)}
               className="flex items-center gap-3 px-6 py-3 rounded-2xl border border-white/10 bg-white/5 text-xs font-bold uppercase tracking-widest text-white hover:bg-white/10 transition-all duration-300"
             >
-              <span>{bookFilter === "all" ? ui.filterAll : bookFilter === "new" ? ui.filterNew : ui.filterSoon}</span>
+              <span>
+                {bookFilter === "all"
+                  ? ui.filterAll
+                  : bookFilter === "thriller"
+                  ? ui.filterThriller
+                  : ui.filterScience}
+              </span>
               <ChevronDown size={14} className={`transition-transform duration-300 ${isFilterOpen ? "rotate-180" : ""}`} />
             </button>
 
@@ -1351,9 +1753,9 @@ function MainApp() {
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: 10, scale: 0.95 }}
                   transition={{ duration: 0.2 }}
-                  className="absolute left-0 md:left-auto md:right-0 mt-2 w-48 rounded-2xl border border-white/10 bg-neutral-900 shadow-2xl z-50 overflow-hidden"
+                  className="absolute left-0 md:left-auto md:right-0 mt-2 w-60 rounded-2xl border border-white/10 bg-neutral-900 shadow-2xl z-50 overflow-hidden"
                 >
-                  {(["all", "new", "soon"] as const).map((f) => (
+                  {(["all", "thriller", "science"] as const).map((f) => (
                     <button
                       key={f}
                       onClick={() => {
@@ -1363,10 +1765,14 @@ function MainApp() {
                       className={`w-full px-6 py-4 text-left text-[10px] font-bold uppercase tracking-widest transition-colors ${
                         bookFilter === f 
                           ? "bg-white text-neutral-950" 
-                          : "text-neutral-400 hover:bg-white/5 hover:text-white"
+                          : "text-neutral-300 hover:bg-white/5 hover:text-white"
                       }`}
                     >
-                      {f === "all" ? ui.filterAll : f === "new" ? ui.filterNew : ui.filterSoon}
+                      {f === "all"
+                        ? ui.filterAll
+                        : f === "thriller"
+                        ? ui.filterThriller
+                        : ui.filterScience}
                     </button>
                   ))}
                 </motion.div>
@@ -1376,142 +1782,165 @@ function MainApp() {
         </div>
 
         <div className="grid gap-12 md:grid-cols-2">
-          {books
-            .filter(book => bookFilter === "all" || book.status === bookFilter)
-            .map((book, idx) => (
-            <motion.article 
-              key={book.title} 
-              id={book.id}
-              initial={{ opacity: 0, y: 40 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ delay: idx * 0.1 }}
-              className="group rounded-[2.5rem] border border-slate-700/60 bg-[#0d1527]/85 backdrop-blur-xl p-8 shadow-[0_20px_50px_rgba(0,0,0,0.6)] transition hover:bg-[#121d36]/90 hover:border-slate-500/70"
-            >
-              {(() => {
-                const coverUrlVal = language === "es" ? (bookData[book.id]?.coverUrl || book.image) : (bookData[book.id]?.coverUrlEn || book.imageEn || book.image);
-                const spineColorVal = language === "es" ? bookData[book.id]?.spineColor : bookData[book.id]?.spineColorEn;
-                
-                return (
+          {visibleBooks
+            .filter(book => bookFilter === "all" || book.category === bookFilter)
+            .map((book, idx) => {
+              const coverUrlVal =
+                language === "es" ? book.coverUrl : book.coverUrlEn || book.coverUrl;
+              const spineColorVal =
+                language === "es" ? book.spineColor : book.spineColorEn || book.spineColor;
+              const action = getBookPrimaryAction(book, language);
+              const shareUrl = `https://www.miguelmoralesbooks.com/?libro=${encodeURIComponent(book.slug)}`;
+              const displayTitle = language === "es" ? book.title : book.titleEn;
+              const displaySubtitle = language === "es" ? book.subtitleEs : book.subtitleEn;
+              const displayDesc = language === "es" ? book.descriptionEs : book.descriptionEn;
+              const displayNote = language === "es" ? book.noteEs : book.noteEn;
+              const isScience = book.category === "science";
+
+              return (
+                <motion.article 
+                  key={book.id} 
+                  id={book.id}
+                  initial={{ opacity: 0, y: 40 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true }}
+                  transition={{ delay: idx * 0.08 }}
+                  className={`group rounded-[2.5rem] border backdrop-blur-xl p-8 shadow-[0_20px_50px_rgba(0,0,0,0.6)] transition ${
+                    isScience
+                      ? "border-cyan-500/25 bg-[#091524]/88 hover:bg-[#0d1e33]/92 hover:border-cyan-400/45"
+                      : "border-slate-700/60 bg-[#0d1527]/85 hover:bg-[#121d36]/90 hover:border-slate-500/70"
+                  }`}
+                >
                   <div className="grid gap-10 md:grid-cols-[240px_1fr] md:items-start">
-                    {/* 3D Interactive Book Mockup with 360° rotation */}
                     <div className="w-full max-w-[240px] mx-auto md:mx-0 flex justify-center">
                       <Book3DMockup
                         id={book.id}
                         title={book.title}
                         titleEn={book.titleEn}
-                        subtitle={book.subtitle}
+                        subtitle={book.subtitleEs}
                         subtitleEn={book.subtitleEn}
-                        synopsis={book.synopsis}
+                        synopsis={book.synopsisEs}
                         synopsisEn={book.synopsisEn}
                         coverUrl={coverUrlVal}
+                        backCoverUrl={book.backCoverUrl}
+                        spineUrl={book.spineUrl}
                         spineColor={spineColorVal}
                         language={language}
                         isAdmin={isAdmin}
+                        isPreRendered3DMockup={book.isPreRendered3DMockup}
+                        collectionAccent={isScience ? "science" : "amber"}
+                        editionLabel={isScience ? "CIENCIA" : "NOVELA"}
+                        isbn={book.formats.find((f) => f.isbn)?.isbn}
                         onCoverUpload={(e, isEn) => handleBookCoverUpload(e, book.id, isEn)}
+                        onExtraAssetUpload={(e, assetType) => handleBookExtraAssetUpload(e, book.id, assetType)}
                       />
                     </div>
-                <div>
-                  <div className="flex flex-wrap items-center gap-3 mb-2">
-                    <h3 className={`text-3xl font-bold tracking-tight font-serif ${book.id === 'el-efecto-strauss' ? 'bg-gradient-to-r from-white via-white/80 to-white bg-clip-text text-transparent' : ''}`}>
-                      {language === "es" ? book.title : book.titleEn}
-                    </h3>
-                    {book.id === "el-senuelo" && (
-                      <span className="px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[10px] font-bold tracking-wider uppercase shadow-[0_0_15px_rgba(245,158,11,0.15)]">
-                        {language === "es" ? "Novedad 2025" : "New Release 2025"}
-                      </span>
-                    )}
-                    {book.id === "el-efecto-strauss" && (
-                      <span className="px-3 py-1 rounded-full bg-white text-neutral-950 text-[10px] font-black uppercase tracking-wider shadow-[0_0_15px_rgba(255,255,255,0.2)]">
-                        Best Seller
-                      </span>
-                    )}
-                  </div>
-                  <p className="mt-2 text-[10px] uppercase tracking-[0.25em] text-neutral-500 font-black">
-                    {language === "es" ? book.subtitle : book.subtitleEn}
-                  </p>
-                  <p className="mt-6 text-base leading-relaxed text-neutral-400">
-                    {language === "es" ? book.description : book.descriptionEn}
-                  </p>
-                  <div className="mt-8 flex flex-wrap items-center gap-4">
-                    {book.status === "soon" ? (
-                      <span className={`inline-block rounded-full border border-white/10 bg-white/5 px-6 py-3 text-sm font-bold text-neutral-500 cursor-not-allowed ${book.id === 'el-efecto-strauss' ? 'shadow-[0_0_20px_rgba(255,255,255,0.05)]' : ''}`}>
-                        {language === "es" ? book.cta : book.ctaEn}
-                      </span>
-                    ) : (
-                      <a 
-                        href={language === "es" ? book.link : (book.linkEn || book.link)} 
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-block rounded-full bg-white px-6 py-3 text-sm font-bold text-neutral-950 transition hover:scale-105"
-                      >
-                        {language === "es" ? book.cta : book.ctaEn}
-                      </a>
-                    )}
-                    {(book.synopsis || book.synopsisEn) && (
-                      <button 
-                        onClick={() => setSelectedSynopsis({
-                          title: language === "es" ? book.title : book.titleEn,
-                          subtitle: language === "es" ? book.subtitle : book.subtitleEn,
-                          content: language === "es" ? (book.synopsis || "") : (book.synopsisEn || ""),
-                          amazonLink: language === "es" ? book.link : (book.linkEn || book.link)
-                        })}
-                        className="text-sm font-bold text-neutral-400 hover:text-white transition-colors flex items-center gap-2 cursor-pointer"
-                      >
-                        <BookOpen size={16} className="text-amber-400" />
-                        {ui.synopsis}
-                      </button>
-                    )}
-                  </div>
+                    <div>
+                      <div className="flex flex-wrap items-center gap-3 mb-2">
+                        <h3 className={`text-3xl font-bold tracking-tight font-serif ${book.id === "el-efecto-strauss" ? "bg-gradient-to-r from-white via-white/80 to-white bg-clip-text text-transparent" : "text-white"}`}>
+                          {displayTitle}
+                        </h3>
+                        {book.badgeEs && (
+                          <span className={`px-3 py-1 rounded-full text-[10px] font-bold tracking-wider uppercase ${
+                            book.id === "el-efecto-strauss"
+                              ? "bg-white text-neutral-950 font-black shadow-[0_0_15px_rgba(255,255,255,0.2)]"
+                              : isScience
+                              ? "bg-cyan-500/15 border border-cyan-400/35 text-cyan-200"
+                              : "bg-amber-500/15 border border-amber-500/40 text-amber-300 shadow-[0_0_15px_rgba(245,158,11,0.15)]"
+                          }`}>
+                            {language === "es" ? book.badgeEs : book.badgeEn || book.badgeEs}
+                          </span>
+                        )}
+                      </div>
+                      <p className={`mt-2 text-[10px] uppercase tracking-[0.22em] font-bold ${isScience ? "text-cyan-300/85" : "text-neutral-400"}`}>
+                        {displaySubtitle}
+                      </p>
+                      <p className="mt-6 text-base leading-relaxed text-neutral-300">
+                        {displayDesc}
+                      </p>
+                      <div className="mt-8 flex flex-wrap items-center gap-4">
+                        {action.mode !== "modal" && action.href ? (
+                          <a 
+                            href={action.href} 
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-block rounded-full bg-white px-6 py-3 text-sm font-bold text-neutral-950 transition hover:scale-105"
+                          >
+                            {action.label}
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => openSingleBookAvailability(book)}
+                            className="inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 text-sm font-bold text-neutral-950 transition hover:scale-105 cursor-pointer"
+                          >
+                            <Clock size={14} />
+                            {action.label}
+                          </button>
+                        )}
+                        {(book.synopsisEs || book.synopsisEn) && (
+                          <button 
+                            type="button"
+                            onClick={() => openBookSynopsis(book)}
+                            className="text-sm font-bold text-neutral-300 hover:text-white transition-colors flex items-center gap-2 cursor-pointer"
+                          >
+                            <BookOpen size={16} className="text-amber-400" />
+                            {ui.synopsis}
+                          </button>
+                        )}
+                      </div>
 
-                  <div className="mt-6 flex items-center gap-4 border-t border-white/5 pt-6">
-                    <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-600 font-bold">{ui.shareLabel}</span>
-                    <div className="flex gap-3">
-                      <button 
-                        onClick={() => {
-                          const url = book.link === "#" ? window.location.href : book.link;
-                          window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`, '_blank');
-                        }}
-                        className="p-2 rounded-full bg-white/5 text-neutral-500 hover:text-white hover:bg-white/10 transition-all"
-                        title="Facebook"
-                      >
-                        <Facebook size={14} />
-                      </button>
-                      <button 
-                        onClick={() => {
-                          const url = book.link === "#" ? window.location.href : book.link;
-                          const text = `${language === "es" ? book.title : book.titleEn}: ${language === "es" ? book.description : book.descriptionEn}`;
-                          window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}`, '_blank');
-                        }}
-                        className="p-2 rounded-full bg-white/5 text-neutral-500 hover:text-white hover:bg-white/10 transition-all"
-                        title="Twitter"
-                      >
-                        <Twitter size={14} />
-                      </button>
-                      <button 
-                        onClick={() => {
-                          const url = book.link === "#" ? window.location.href : book.link;
-                          window.open(`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}`, '_blank');
-                        }}
-                        className="p-2 rounded-full bg-white/5 text-neutral-500 hover:text-white hover:bg-white/10 transition-all"
-                        title="LinkedIn"
-                      >
-                        <Linkedin size={14} />
-                      </button>
+                      <div className="mt-6 flex items-center gap-4 border-t border-white/5 pt-6">
+                        <span className="text-[10px] uppercase tracking-[0.2em] text-neutral-400 font-bold">{ui.shareLabel}</span>
+                        <div className="flex gap-3">
+                          <button 
+                            type="button"
+                            onClick={() => window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`, "_blank", "noopener,noreferrer")}
+                            className="p-2 rounded-full bg-white/5 text-neutral-400 hover:text-white hover:bg-white/10 transition-all"
+                            title="Facebook"
+                          >
+                            <Facebook size={14} />
+                          </button>
+                          <button 
+                            type="button"
+                            onClick={() => window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(`${displayTitle}: ${displayDesc}`)}&url=${encodeURIComponent(shareUrl)}`, "_blank", "noopener,noreferrer")}
+                            className="p-2 rounded-full bg-white/5 text-neutral-400 hover:text-white hover:bg-white/10 transition-all"
+                            title="Twitter"
+                          >
+                            <Twitter size={14} />
+                          </button>
+                          <button 
+                            type="button"
+                            onClick={() => window.open(`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(shareUrl)}`, "_blank", "noopener,noreferrer")}
+                            className="p-2 rounded-full bg-white/5 text-neutral-400 hover:text-white hover:bg-white/10 transition-all"
+                            title="LinkedIn"
+                          >
+                            <Linkedin size={14} />
+                          </button>
+                        </div>
+                      </div>
+                      <p className="mt-4 text-[10px] text-neutral-400 font-medium uppercase tracking-widest">
+                        {displayNote}
+                      </p>
                     </div>
                   </div>
-                  <p className="mt-4 text-[10px] text-neutral-600 font-medium uppercase tracking-widest">
-                    {language === "es" ? book.note : book.noteEn}
-                  </p>
-                </div>
-              </div>
-            );
-          })()}
-        </motion.article>
-      ))}
+                </motion.article>
+              );
+            })}
         </div>
         </div>
       </section>
+
+      {/* NUEVA SECCIÓN: EL UNIVERSO DE LA MENTE (entre Libros y Autor) */}
+      <MindUniverseSection
+        books={catalogBooks}
+        language={language}
+        isAdmin={isAdmin}
+        onCoverUpload={handleBookCoverUpload}
+        onExtraAssetUpload={handleBookExtraAssetUpload}
+        onOpenSynopsis={openBookSynopsis}
+        onOpenAvailability={openSingleBookAvailability}
+      />
 
       {/* SECCIÓN 2: AUTOR - Atmósfera: Bosque brumoso y misterio psicológico */}
       <section id="autor" className="relative py-32 overflow-hidden bg-[#070911] border-b border-amber-950/40">
@@ -2086,15 +2515,22 @@ function MainApp() {
             ) : (
               <form 
                 className="flex flex-col sm:flex-row gap-4 max-w-md mx-auto" 
-                onSubmit={(e) => {
+                onSubmit={async (e) => {
                   e.preventDefault();
-                  if (newsletterEmail) {
-                    setIsSubscribing(true);
-                    setTimeout(() => {
-                      setIsSubscribing(false);
-                      setIsSubscribed(true);
-                      setNewsletterEmail("");
-                    }, 1200);
+                  const trimmed = newsletterEmail.trim();
+                  if (!trimmed) return;
+                  setIsSubscribing(true);
+                  try {
+                    await addDoc(collection(db, "subscribers"), {
+                      email: trimmed,
+                      subscribedAt: serverTimestamp(),
+                    });
+                  } catch {
+                    // Non-blocking fallback so UX still completes smoothly
+                  } finally {
+                    setIsSubscribing(false);
+                    setIsSubscribed(true);
+                    setNewsletterEmail("");
                   }
                 }}
               >
@@ -2303,24 +2739,34 @@ function MainApp() {
             >
               <X size={20} />
             </button>
-            <div className="flex items-center gap-3 mb-3">
+            <div className="flex flex-wrap items-center gap-3 mb-3">
               <span className="text-[10px] uppercase tracking-[0.3em] text-amber-400 font-bold">
                 {language === "es" ? "Sinopsis Oficial" : "Official Synopsis"}
               </span>
-              {selectedSynopsis.subtitle && (
-                <span className="text-[11px] text-neutral-400 font-medium border-l border-white/20 pl-3">
-                  {selectedSynopsis.subtitle}
+              {(selectedSynopsis.collectionLabel || selectedSynopsis.subtitle) && (
+                <span className="text-[11px] text-cyan-200/85 font-medium border-l border-white/20 pl-3">
+                  {selectedSynopsis.collectionLabel || selectedSynopsis.subtitle}
                 </span>
               )}
             </div>
-            <h3 className="text-2xl sm:text-3xl md:text-4xl font-bold tracking-tight mb-6 font-serif text-white">
+            <h3 className="text-2xl sm:text-3xl md:text-4xl font-bold tracking-tight mb-4 font-serif text-white">
               {selectedSynopsis.title}
             </h3>
+            {selectedSynopsis.quote && (
+              <blockquote className="mb-5 border-l-2 border-amber-400/55 pl-4 text-base italic font-serif text-amber-100/90">
+                {selectedSynopsis.quote}
+              </blockquote>
+            )}
             <div className="prose prose-invert max-w-none">
               <p className="text-base sm:text-lg leading-relaxed font-serif text-neutral-300 whitespace-pre-line text-justify">
                 {selectedSynopsis.content || (language === "es" ? "Sinopsis no disponible." : "Synopsis not available.")}
               </p>
             </div>
+            {selectedSynopsis.topics && selectedSynopsis.topics.length > 0 && (
+              <p className="mt-6 text-xs uppercase tracking-[0.14em] text-cyan-200/80">
+                {selectedSynopsis.topics.join(" · ")}
+              </p>
+            )}
             <div className="mt-8 pt-6 border-t border-white/10 flex flex-wrap items-center justify-between gap-4">
               {selectedSynopsis.amazonLink ? (
                 <a
@@ -2333,6 +2779,19 @@ function MainApp() {
                   {language === "es" ? "Comprar en Amazon" : "Buy on Amazon"}
                   <ExternalLink size={12} className="opacity-60" />
                 </a>
+              ) : selectedSynopsis.book ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const b = selectedSynopsis.book!;
+                    setSelectedSynopsis(null);
+                    openSingleBookAvailability(b);
+                  }}
+                  className="inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 text-xs sm:text-sm font-bold text-neutral-950 hover:bg-neutral-200 transition-colors shadow-lg cursor-pointer"
+                >
+                  <Clock size={15} />
+                  {language === "es" ? "Ver formatos y fechas" : "Formats & dates"}
+                </button>
               ) : <div />}
               <button 
                 onClick={() => setSelectedSynopsis(null)}
@@ -2416,11 +2875,35 @@ function MainApp() {
         language={language}
       />
 
+      {/* Availability & Pre-order Modal */}
+      <BookAvailabilityModal
+        isOpen={availabilityModal.isOpen}
+        onClose={() => setAvailabilityModal((prev) => ({ ...prev, isOpen: false }))}
+        books={availabilityModal.books}
+        mode={availabilityModal.mode}
+        language={language}
+      />
+
+      {/* Private Catalog & Launch Manager Modal (Admin only) */}
+      {isAdmin && (
+        <CatalogManagerModal
+          isOpen={isCatalogManagerOpen}
+          onClose={() => setIsCatalogManagerOpen(false)}
+          books={catalogBooks}
+          siteSettings={siteSettings}
+          language={language}
+          onSaveBook={handleSaveBook}
+          onSaveSiteSettings={handleSaveSiteSettings}
+          onUploadBookAsset={handleCatalogAssetUpload}
+        />
+      )}
+
       {/* Official Ambient Music Player (James Horner - A Kaleidoscope of Mathematics) */}
       <AudioThemePlayer 
         language={language} 
         isExternalMediaPlaying={!!selectedTrailer} 
       />
     </div>
+    </MotionConfig>
   );
 }

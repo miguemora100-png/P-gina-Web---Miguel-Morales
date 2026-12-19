@@ -22,25 +22,48 @@
       "required": ["photoUrl"]
     },
     "book": {
-      "title": "Book Cover",
-      "description": "Stores a book's cover image URL and theme color.",
+      "title": "Book Catalog Entry",
+      "description": "Stores a book's covers, metadata, category, collection, availability formats, and Amazon links.",
       "type": "object",
       "properties": {
+        "title": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "category": { "type": "string", "enum": ["thriller", "science"] },
+        "collectionId": { "type": "string" },
         "coverUrl": {
           "type": "string",
           "description": "Base64 encoded string or URL of the book's cover."
         },
+        "coverUrlEn": { "type": "string" },
+        "backCoverUrl": { "type": "string" },
+        "spineUrl": { "type": "string" },
         "spineColor": {
           "type": "string",
           "description": "Hex color code for the book's spine and back cover."
         },
+        "isPreRendered3DMockup": { "type": "boolean" },
+        "order": { "type": "number" },
+        "visible": { "type": "boolean" },
+        "formats": { "type": "array" },
         "updatedAt": {
           "type": "string",
           "format": "date-time",
           "description": "Last update timestamp."
         }
-      },
-      "required": ["coverUrl"]
+      }
+    },
+    "siteSettings": {
+      "title": "Site Launch Settings",
+      "description": "Controls hero priority slide and active news ticker messages.",
+      "type": "object",
+      "properties": {
+        "heroPrioritySlide": { "type": "string" },
+        "tickerMode": { "type": "string", "enum": ["both", "collection", "novel"] },
+        "collectionTickerEs": { "type": "string" },
+        "collectionTickerEn": { "type": "string" },
+        "novelTickerEs": { "type": "string" },
+        "novelTickerEn": { "type": "string" }
+      }
     },
     "message": {
       "title": "Contact Message",
@@ -139,7 +162,11 @@
     },
     "/books/{bookId}": {
       "schema": "book",
-      "description": "Stores cover images for each book."
+      "description": "Stores cover images, metadata, formats, and links for each book."
+    },
+    "/settings/site": {
+      "schema": "siteSettings",
+      "description": "Single document storing hero priority slide and news ticker configuration."
     },
     "/messages/{messageId}": {
       "schema": "message",

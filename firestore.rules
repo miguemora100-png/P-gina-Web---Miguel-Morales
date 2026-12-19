@@ -6,27 +6,22 @@ service cloud.firestore {
     // Assumed Data Model
     // ===============================================================
     //
-    // Collection: author
-    // Document ID: profile
-    // Fields:
-    //   - photoUrl: string (required) - Base64 or URL of the photo
-    //   - updatedAt: timestamp (optional) - Last update time
-    //
-    // Collection: books
-    // Document ID: {bookId}
-    // Fields:
-    //   - coverUrl: string (required) - Base64 or URL of the book cover
-    //   - updatedAt: timestamp (optional) - Last update time
+    // Collection: author / profile
+    // Collection: books / {bookId} (covers, back/spine, metadata, formats, links)
+    // Collection: settings / site (heroPrioritySlide, tickerMode, ticker copy)
+    // Collection: messages / {messageId}
+    // Collection: subscribers / {subscriberId}
+    // Collection: visits / {visitId}
+    // Collection: users / {userId}
     //
     // ===============================================================
 
-    // Helper Functions
     function isAuthenticated() {
       return request.auth != null;
     }
 
     function isAdmin() {
-      return isAuthenticated() && 
+      return isAuthenticated() &&
         (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
          (request.auth.token.email == "miguemora100@gmail.com" && request.auth.token.email_verified == true));
     }
@@ -38,11 +33,29 @@ service cloud.firestore {
     }
 
     function isValidBook(data) {
-      return (data.keys().hasAny(['coverUrl', 'coverUrlEn'])) &&
-             (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() < 1000000)) && // Limit to ~1MB
-             (!('coverUrlEn' in data) || (data.coverUrlEn is string && data.coverUrlEn.size() < 1000000)) && // Limit to ~1MB
-             (!('spineColor' in data) || (data.spineColor is string && data.spineColor.size() < 10)) &&
-             (!('spineColorEn' in data) || (data.spineColorEn is string && data.spineColorEn.size() < 10));
+      return data.keys().size() > 0 &&
+             (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() < 1000000)) &&
+             (!('coverUrlEn' in data) || (data.coverUrlEn is string && data.coverUrlEn.size() < 1000000)) &&
+             (!('backCoverUrl' in data) || (data.backCoverUrl is string && data.backCoverUrl.size() < 1000000)) &&
+             (!('spineUrl' in data) || (data.spineUrl is string && data.spineUrl.size() < 1000000)) &&
+             (!('spineColor' in data) || (data.spineColor is string && data.spineColor.size() < 20)) &&
+             (!('spineColorEn' in data) || (data.spineColorEn is string && data.spineColorEn.size() < 20)) &&
+             (!('title' in data) || (data.title is string && data.title.size() <= 200)) &&
+             (!('titleEn' in data) || (data.titleEn is string && data.titleEn.size() <= 200)) &&
+             (!('category' in data) || (data.category in ['thriller', 'science'])) &&
+             (!('formats' in data) || (data.formats is list && data.formats.size() <= 10)) &&
+             (!('visible' in data) || data.visible is bool) &&
+             (!('order' in data) || data.order is number) &&
+             (!('isPreRendered3DMockup' in data) || data.isPreRendered3DMockup is bool);
+    }
+
+    function isValidSiteSettings(data) {
+      return (!('heroPrioritySlide' in data) || (data.heroPrioritySlide in ['universo-de-la-mente', 'el-efecto-strauss', 'el-senuelo', 'autor'])) &&
+             (!('tickerMode' in data) || (data.tickerMode in ['both', 'collection', 'novel'])) &&
+             (!('collectionTickerEs' in data) || (data.collectionTickerEs is string && data.collectionTickerEs.size() <= 400)) &&
+             (!('collectionTickerEn' in data) || (data.collectionTickerEn is string && data.collectionTickerEn.size() <= 400)) &&
+             (!('novelTickerEs' in data) || (data.novelTickerEs is string && data.novelTickerEs.size() <= 400)) &&
+             (!('novelTickerEn' in data) || (data.novelTickerEn is string && data.novelTickerEn.size() <= 400));
     }
 
     function isValidMessage(data) {
@@ -70,10 +83,7 @@ service cloud.firestore {
     }
 
     match /author/profile {
-      // Anyone can read the author profile
       allow read: if true;
-      
-      // Only the admin can update the author profile
       allow write: if isAdmin() && isValidAuthor(request.resource.data);
     }
 
@@ -84,6 +94,11 @@ service cloud.firestore {
         allow create, update: if isAdmin() && isValidBook(request.resource.data);
         allow delete: if isAdmin();
       }
+    }
+
+    match /settings/site {
+      allow read: if true;
+      allow write: if isAdmin() && isValidSiteSettings(request.resource.data);
     }
 
     match /messages/{messageId} {
@@ -97,9 +112,7 @@ service cloud.firestore {
     }
 
     match /visits/{visitId} {
-      // Anyone can log an anonymous visit
       allow create: if isValidVisit(request.resource.data);
-      // ONLY the verified admin (author) can read, update, or delete visits
       allow read, update, delete: if isAdmin();
     }
 
