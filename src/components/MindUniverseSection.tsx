@@ -100,8 +100,8 @@ export const MindUniverseSection: React.FC<MindUniverseSectionProps> = ({
           </div>
         </motion.div>
 
-        {/* Equal-importance Book Grid (side-by-side on desktop, stacked on mobile) */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-12 items-stretch">
+        {/* Equal-importance Book Grid (3 side-by-side on desktop, stacked on mobile) */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-7 xl:gap-8 items-stretch">
           {collectionBooks.map((book, idx) => {
             const coverUrlVal =
               language === "es" ? book.coverUrl : book.coverUrlEn || book.coverUrl;
@@ -126,7 +126,7 @@ export const MindUniverseSection: React.FC<MindUniverseSectionProps> = ({
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, margin: "-60px" }}
                 transition={{ delay: idx * 0.12, duration: 0.7, ease: "easeOut" }}
-                className="flex flex-col rounded-[2.5rem] border border-cyan-500/20 bg-[#081321]/82 backdrop-blur-xl p-7 sm:p-9 shadow-[0_24px_60px_rgba(0,0,0,0.62)] hover:border-amber-400/35 transition-colors duration-500"
+                className="flex flex-col rounded-[2.5rem] border border-cyan-500/20 bg-[#081321]/82 backdrop-blur-xl p-6 sm:p-7 xl:p-8 shadow-[0_24px_60px_rgba(0,0,0,0.62)] hover:border-amber-400/35 transition-colors duration-500"
               >
                 {/* Cover presentation */}
                 <div className="relative flex items-center justify-center pt-2 pb-6">

@@ -1374,12 +1374,20 @@ function MainApp() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -15 }}
               transition={{ duration: 0.55, ease: "easeOut" }}
-              className={`grid gap-10 lg:grid-cols-12 items-center ${
-                heroSlides[heroSlide].isCollection ? "md:gap-12 lg:gap-8 xl:gap-12" : "md:gap-16"
-              }`}
+              className={
+                heroSlides[heroSlide].isCollection
+                  ? "flex flex-col items-center text-center gap-8 md:gap-10"
+                  : "grid gap-10 lg:grid-cols-12 items-center md:gap-16"
+              }
             >
               {/* Left Column: Text & CTAs */}
-              <div className={`${heroSlides[heroSlide].isCollection ? "lg:col-span-6" : "lg:col-span-7"} space-y-6`}>
+              <div
+                className={
+                  heroSlides[heroSlide].isCollection
+                    ? "max-w-3xl space-y-5 flex flex-col items-center"
+                    : "lg:col-span-7 space-y-6"
+                }
+              >
                 {/* Badge & Category */}
                 <div className="flex flex-wrap items-center gap-3">
                   <span className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[10px] md:text-xs font-black uppercase tracking-widest border ${
@@ -1411,7 +1419,7 @@ function MainApp() {
                 </p>
 
                 {/* Quote */}
-                <blockquote className="border-l-2 border-amber-500/60 pl-4 py-1 text-base md:text-lg text-neutral-300 italic font-serif leading-relaxed bg-white/[0.02] rounded-r-lg max-w-xl">
+                <blockquote className={`${heroSlides[heroSlide].isCollection ? "border-x border-amber-500/40 px-5" : "border-l-2 border-amber-500/60 pl-4 rounded-r-lg"} py-1 text-base md:text-lg text-neutral-300 italic font-serif leading-relaxed bg-white/[0.02] max-w-2xl`}>
                   {heroSlides[heroSlide].quote}
                 </blockquote>
 
@@ -1421,7 +1429,7 @@ function MainApp() {
                 </p>
 
                 {/* Action Buttons */}
-                <div className="flex flex-wrap items-center gap-3 pt-2">
+                <div className={`flex flex-wrap items-center gap-3 pt-2 ${heroSlides[heroSlide].isCollection ? "justify-center" : ""}`}>
                   {heroSlides[heroSlide].isCollection ? (
                     <>
                       <a
@@ -1437,7 +1445,7 @@ function MainApp() {
                         className="inline-flex items-center gap-2 rounded-2xl border border-amber-400/40 bg-amber-500/10 backdrop-blur-md px-6 py-3.5 text-xs sm:text-sm font-bold text-amber-100 transition hover:bg-amber-500/20 hover:border-amber-300/60 hover:scale-105 cursor-pointer"
                       >
                         <Clock size={15} className="text-amber-300" />
-                        {language === "es" ? "Reservar en Amazon" : "Pre-order on Amazon"}
+                        {language === "es" ? "Ver disponibilidad en Amazon" : "View on Amazon"}
                       </button>
                     </>
                   ) : heroSlides[heroSlide].isBook ? (
@@ -1502,13 +1510,19 @@ function MainApp() {
                 </div>
               </div>
 
-              {/* Right Column: Collection Dual Mockup, 3D Book Mockup or Author Portrait */}
-              <div className={`${heroSlides[heroSlide].isCollection ? "lg:col-span-6" : "lg:col-span-5"} flex justify-center py-4`}>
+              {/* Right Column: Collection Mockups (all 3 side by side), 3D Book Mockup or Author Portrait */}
+              <div
+                className={
+                  heroSlides[heroSlide].isCollection
+                    ? "w-full flex justify-center py-2"
+                    : "lg:col-span-5 flex justify-center py-4"
+                }
+              >
                 {heroSlides[heroSlide].isCollection ? (
                   <div className="relative w-full flex items-center justify-center py-2">
-                    <div className="pointer-events-none absolute inset-x-6 bottom-6 h-20 rounded-full bg-cyan-900/35 blur-3xl" />
-                    <div className="relative flex flex-row flex-nowrap items-start justify-center gap-4 sm:gap-7 lg:gap-5 xl:gap-9 max-[520px]:scale-[0.76] max-[520px]:origin-top max-[520px]:-mb-20">
-                      {collectionBooks.slice(0, 2).map((cBook) => (
+                    <div className="pointer-events-none absolute inset-x-10 bottom-6 h-24 rounded-full bg-cyan-900/35 blur-3xl" />
+                    <div className="relative flex flex-row flex-nowrap items-start justify-center gap-4 sm:gap-7 md:gap-8 lg:gap-12 max-[767px]:scale-[0.76] max-[599px]:scale-[0.65] max-[479px]:scale-[0.5] max-[767px]:origin-top max-[767px]:-mb-20 max-[599px]:-mb-32 max-[479px]:-mb-48">
+                      {collectionBooks.slice(0, 3).map((cBook) => (
                         <div key={cBook.id} className="relative flex shrink-0 justify-center">
                           <Book3DMockup
                             id={cBook.id}

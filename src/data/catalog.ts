@@ -432,6 +432,75 @@ export const DEFAULT_CATALOG: CatalogBook[] = [
     order: 4,
     visible: true,
   },
+  {
+    id: "las-espinas-del-milenio",
+    slug: "las-espinas-del-milenio",
+    title: "Las espinas del milenio",
+    titleEn: "Las espinas del milenio",
+    author: "Miguel Morales Moshiashvili",
+    category: "science",
+    collectionId: "universo-de-la-mente",
+    collectionNameEs: "El universo de la mente",
+    collectionNameEn: "El universo de la mente",
+    subtitleEs: "Colección El universo de la mente · Memoria e identidad",
+    subtitleEn: "El universo de la mente · Memory & identity",
+    promoQuoteEs: "¿Qué huella deja en el cerebro la historia de todo un país?",
+    promoQuoteEn: "What mark does the history of an entire country leave on the brain?",
+    descriptionEs:
+      "La obra más personal de la colección: la historia de la generación «Y» cubana examinada a través del prisma de la neurociencia, la memoria y la identidad.",
+    descriptionEn:
+      "The most personal book in the collection: the story of Cuba's Generation “Y” examined through the prism of neuroscience, memory, and identity.",
+    synopsisEs:
+      "¿Qué huella deja en el cerebro la historia de todo un país?\n\nEn Las espinas del milenio, Miguel Morales Moshiashvili examina la historia de la generación “Y” cubana a través del prisma de la neurociencia, explorando cómo las circunstancias de una época pueden influir en la manera de pensar, sentir y actuar.\n\nDesde la infancia durante el Período Especial hasta los desafíos de la edad adulta, el autor se adentra en los enigmas de la memoria, el ingenio, la identidad, la nostalgia y las posibles huellas biológicas de la adversidad.\n\nCon rigor científico y un lenguaje cercano, esta obra invita a comprender cómo las experiencias de la infancia pueden acompañarnos durante toda la vida, incluso cuando los años, la distancia y las circunstancias han transformado nuestra realidad.\n\nUna reflexión que, para quienes crecieron en la isla, despierta una pregunta inevitable:\n\n¿Cuánto de aquella Cuba llevamos todavía dentro?",
+    synopsisEn:
+      "What mark does the history of an entire country leave on the brain?\n\nIn Las espinas del milenio, Miguel Morales Moshiashvili examines the story of Cuba's Generation “Y” through the prism of neuroscience, exploring how the circumstances of an era can shape the way we think, feel, and act.\n\nFrom childhood during the Special Period to the challenges of adulthood, the author delves into the enigmas of memory, ingenuity, identity, nostalgia, and the possible biological traces of adversity.\n\nWith scientific rigor and accessible prose, this work invites readers to understand how childhood experiences stay with us throughout life—even when the years, distance, and circumstances have transformed our reality.\n\nA reflection that, for those who grew up on the island, awakens an inevitable question:\n\nHow much of that Cuba do we still carry inside?",
+    topicsEs: [
+      "Neurociencia",
+      "Memoria",
+      "Identidad",
+      "Generación Y cubana",
+      "Nostalgia y resiliencia",
+    ],
+    topicsEn: [
+      "Neuroscience",
+      "Memory",
+      "Identity",
+      "Cuban Generation Y",
+      "Nostalgia & resilience",
+    ],
+    noteEs: "El libro más personal de la colección · Disponible en Amazon España",
+    noteEn: "The most personal book in the collection · Available on Amazon Spain",
+    releaseSummaryEs: "Disponible en Amazon España",
+    releaseSummaryEn: "Available on Amazon Spain",
+    badgeEs: "Más personal",
+    badgeEn: "Most personal",
+    badgeHighlight: true,
+    coverUrl: "/assets/covers/espinas-front.jpg",
+    backCoverUrl: "/assets/covers/espinas-back.jpg",
+    spineUrl: "/assets/covers/espinas-spine.jpg",
+    spineColor: "#420b12",
+    isPreRendered3DMockup: false,
+    directAmazonUrlEs: "https://www.amazon.es/dp/B0HVY99YHS",
+    directAmazonUrlEn: "https://www.amazon.es/dp/B0HVY99YHS",
+    editorialNoteEs:
+      "La obra más personal de Miguel Morales Moshiashvili dentro de la colección El universo de la mente.",
+    editorialNoteEn:
+      "Miguel Morales Moshiashvili's most personal work within the El universo de la mente collection.",
+    formats: [
+      {
+        type: "kindle",
+        labelEs: "Edición en Amazon",
+        labelEn: "Amazon edition",
+        status: "available",
+        releaseNoteEs: "Consultar formatos disponibles en Amazon.es",
+        releaseNoteEn: "See available formats on Amazon.es",
+        asin: "B0HVY99YHS",
+        links: { es: "https://www.amazon.es/dp/B0HVY99YHS" },
+      },
+    ],
+    order: 5,
+    visible: true,
+  },
 ];
 
 export type FirestoreBookOverride = Partial<CatalogBook> & BookCoverData;
