@@ -1374,17 +1374,15 @@ function MainApp() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -15 }}
               transition={{ duration: 0.55, ease: "easeOut" }}
-              className={
-                heroSlides[heroSlide].isCollection
-                  ? "flex flex-col items-center text-center gap-8 md:gap-10"
-                  : "grid gap-10 lg:grid-cols-12 items-center md:gap-16"
-              }
+              className={`grid gap-10 lg:grid-cols-12 items-center ${
+                heroSlides[heroSlide].isCollection ? "md:gap-12 lg:gap-6 xl:gap-8" : "md:gap-16"
+              }`}
             >
               {/* Left Column: Text & CTAs */}
               <div
                 className={
                   heroSlides[heroSlide].isCollection
-                    ? "max-w-3xl space-y-5 flex flex-col items-center"
+                    ? "lg:col-span-5 space-y-5"
                     : "lg:col-span-7 space-y-6"
                 }
               >
@@ -1404,7 +1402,13 @@ function MainApp() {
                 </div>
 
                 {/* Main Heading */}
-                <h1 className="text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-serif font-light tracking-tight text-white leading-[1.05]">
+                <h1
+                  className={`font-serif font-light tracking-tight text-white leading-[1.05] ${
+                    heroSlides[heroSlide].isCollection
+                      ? "text-4xl sm:text-5xl lg:text-5xl xl:text-6xl"
+                      : "text-4xl sm:text-5xl md:text-6xl lg:text-7xl"
+                  }`}
+                >
                   {heroSlides[heroSlide].title}
                   {heroSlides[heroSlide].titleSpan && (
                     <span className="block text-neutral-400 font-light text-3xl sm:text-4xl md:text-5xl lg:text-6xl mt-1">
@@ -1419,7 +1423,7 @@ function MainApp() {
                 </p>
 
                 {/* Quote */}
-                <blockquote className={`${heroSlides[heroSlide].isCollection ? "border-x border-amber-500/40 px-5" : "border-l-2 border-amber-500/60 pl-4 rounded-r-lg"} py-1 text-base md:text-lg text-neutral-300 italic font-serif leading-relaxed bg-white/[0.02] max-w-2xl`}>
+                <blockquote className="border-l-2 border-amber-500/60 pl-4 py-1 text-base md:text-lg text-neutral-300 italic font-serif leading-relaxed bg-white/[0.02] rounded-r-lg max-w-xl">
                   {heroSlides[heroSlide].quote}
                 </blockquote>
 
@@ -1429,7 +1433,7 @@ function MainApp() {
                 </p>
 
                 {/* Action Buttons */}
-                <div className={`flex flex-wrap items-center gap-3 pt-2 ${heroSlides[heroSlide].isCollection ? "justify-center" : ""}`}>
+                <div className="flex flex-wrap items-center gap-3 pt-2">
                   {heroSlides[heroSlide].isCollection ? (
                     <>
                       <a
@@ -1510,18 +1514,18 @@ function MainApp() {
                 </div>
               </div>
 
-              {/* Right Column: Collection Mockups (all 3 side by side), 3D Book Mockup or Author Portrait */}
+              {/* Right Column: Collection Mockups (all 3 side by side on the right), 3D Book Mockup or Author Portrait */}
               <div
                 className={
                   heroSlides[heroSlide].isCollection
-                    ? "w-full flex justify-center py-2"
+                    ? "lg:col-span-7 flex justify-center lg:justify-end py-4"
                     : "lg:col-span-5 flex justify-center py-4"
                 }
               >
                 {heroSlides[heroSlide].isCollection ? (
-                  <div className="relative w-full flex items-center justify-center py-2">
-                    <div className="pointer-events-none absolute inset-x-10 bottom-6 h-24 rounded-full bg-cyan-900/35 blur-3xl" />
-                    <div className="relative flex flex-row flex-nowrap items-start justify-center gap-4 sm:gap-7 md:gap-8 lg:gap-12 max-[767px]:scale-[0.76] max-[599px]:scale-[0.65] max-[479px]:scale-[0.5] max-[767px]:origin-top max-[767px]:-mb-20 max-[599px]:-mb-32 max-[479px]:-mb-48">
+                  <div className="relative w-full flex items-center justify-center lg:justify-end py-2">
+                    <div className="pointer-events-none absolute inset-x-8 bottom-6 h-24 rounded-full bg-cyan-900/35 blur-3xl" />
+                    <div className="relative flex flex-row flex-nowrap items-start justify-center gap-4 lg:gap-4 xl:gap-5 max-[767px]:scale-[0.76] max-[599px]:scale-[0.65] max-[479px]:scale-[0.5] lg:scale-[0.79] xl:scale-[0.98] 2xl:scale-100 max-[767px]:origin-top lg:origin-right max-[767px]:-mb-20 max-[599px]:-mb-32 max-[479px]:-mb-48">
                       {collectionBooks.slice(0, 3).map((cBook) => (
                         <div key={cBook.id} className="relative flex shrink-0 justify-center">
                           <Book3DMockup
